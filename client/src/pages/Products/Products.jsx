@@ -17,6 +17,9 @@ const categoryTitles = {
   appliances: "Appliances",
   sports: "Sports",
   books: "Books",
+  groceries: "Groceries",
+  watches: "Watches",
+  accessories: "Accessories",
   gaming: "Gaming",
   offers: "Offers",
 };

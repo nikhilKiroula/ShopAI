@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "nodemon src/index.js",
     "start": "node src/index.js",
-    "seed": "node seed/products.js"
+    "seed": "node seed/products.js",
+    "seed:real": "node seed/realProducts.js"
   },
   "keywords": [
     "javascript",

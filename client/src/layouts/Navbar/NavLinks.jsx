@@ -13,6 +13,9 @@ import {
     Gamepad2,
     Gift,
     Package,
+    Watch,
+    Glasses,
+    ShoppingBasket,
 } from "lucide-react";
 
 const getCategoryIcon = (category) => {
@@ -20,8 +23,9 @@ const getCategoryIcon = (category) => {
 
     if (value.includes("electronic")) return Laptop;
     if (value.includes("jewel")) return Gem;
-    if (value.includes("men")) return Shirt;
+    // "women" must be checked before "men" because it contains it
     if (value.includes("women")) return ShoppingBag;
+    if (value.includes("men")) return Shirt;
     if (value.includes("mobile")) return Smartphone;
     if (value.includes("home")) return House;
     if (value.includes("beauty")) return Brush;
@@ -30,6 +34,9 @@ const getCategoryIcon = (category) => {
     if (value.includes("book")) return BookOpen;
     if (value.includes("gaming")) return Gamepad2;
     if (value.includes("offer")) return Gift;
+    if (value.includes("watch")) return Watch;
+    if (value.includes("accessor")) return Glasses;
+    if (value.includes("grocer")) return ShoppingBasket;
 
     return Package;
 };
