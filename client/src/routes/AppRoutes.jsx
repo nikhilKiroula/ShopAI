@@ -60,6 +60,7 @@ import ResetPassword from "../pages/ResetPassword/ResetPassword";
 // =====================================================
 
 import NotFound from "../pages/NotFound/NotFound";
+import RouteError from "../components/common/RouteError";
 
 // =====================================================
 // Application Router
@@ -75,6 +76,7 @@ const router = createBrowserRouter([
 
     // MainLayout contains navbar/footer for normal users
     element: <MainLayout />,
+    errorElement: <RouteError />,
 
     children: [
       // -------------------------------
@@ -219,6 +221,7 @@ const router = createBrowserRouter([
         <AdminLayout />
       </AdminRoute>
     ),
+    errorElement: <RouteError />,
 
     children: [
       // -------------------------------
@@ -305,21 +308,25 @@ const router = createBrowserRouter([
 
   {
     path: "/login",
+    errorElement: <RouteError />,
     element: <Login />,
   },
 
   {
     path: "/register",
+    errorElement: <RouteError />,
     element: <Register />,
   },
 
   {
     path: "/forgot-password",
+    errorElement: <RouteError />,
     element: <ForgotPassword />,
   },
 
   {
     path: "/reset-password/:token",
+    errorElement: <RouteError />,
     element: <ResetPassword />,
   },
 

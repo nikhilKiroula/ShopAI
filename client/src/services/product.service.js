@@ -106,7 +106,10 @@ export const getCategories = async () => {
   try {
     const response = await api.get("/products/categories")
 
-    return await response.data.data;
+    // The API can answer with something unexpected (e.g. a hosting error page)
+    const categories = response.data?.data;
+
+    return Array.isArray(categories) ? categories : [];
   } catch (error) {
     console.error("Error fetching categories:",
       error.response?.data || error.message);

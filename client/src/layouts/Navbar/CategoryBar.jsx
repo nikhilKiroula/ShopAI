@@ -52,11 +52,13 @@ const CategoryBar = ({ onCategoriesLoad }) => {
   useEffect(() => {
     const fetchCategories = async () => {
       const data = await getCategories();
-      setCategories(data);
+      const safeCategories = Array.isArray(data) ? data : [];
+
+      setCategories(safeCategories);
 
       // Parent (Navbar.jsx) ko categories pass karo
       // taaki MobileMenu mein bhi show ho sakein
-      stableOnCategoriesLoad(data);
+      stableOnCategoriesLoad(safeCategories);
     };
 
     fetchCategories();

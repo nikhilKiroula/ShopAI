@@ -48,7 +48,7 @@ const formatCategoryName = (category) => {
         .join(" ");
 };
 
-const NavLinks = ({ categories, isScrolled }) => {
+const NavLinks = ({ categories = [], isScrolled }) => {
     return (
         <>
             {categories.map((category) => {
