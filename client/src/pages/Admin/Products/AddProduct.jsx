@@ -68,9 +68,8 @@ const AddProduct = () => {
       data.append("images", image);
     });
 
-    const response = await createProduct(data);
+    await createProduct(data);
 
-    console.log("Product created:", response);
 
     toast.success("Product added successfully");
 

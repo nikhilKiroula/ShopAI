@@ -37,7 +37,11 @@ const Addresses = () => {
 
   // Fetch addresses when component mounts
   useEffect(() => {
-    fetchAddresses();
+    const loadAddresses = async () => {
+      await fetchAddresses();
+    };
+
+    loadAddresses();
   }, []);
 
   // Delete an address
