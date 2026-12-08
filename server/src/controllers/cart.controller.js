@@ -84,7 +84,7 @@ const addToCart = asyncHandler(async (req, res) => {
     const updatedCart = await Cart.findById(cart._id)
         .populate(
             "items.product",
-            "name price images stock isActive"
+            "name price discountPercent finalPrice images stock isActive"
         );
 
     return res
@@ -105,7 +105,7 @@ const getCart = asyncHandler(async (req, res) => {
         user: req.user._id,
     }).populate(
         "items.product",
-        "name price images stock isActive"
+        "name price discountPercent finalPrice images stock isActive"
     );
 
     if (!cart) {
@@ -197,7 +197,7 @@ const updateCartItem = asyncHandler(async (req, res) => {
     const updatedCart = await Cart.findById(cart._id)
         .populate(
             "items.product",
-            "name price images stock isActive"
+            "name price discountPercent finalPrice images stock isActive"
         );
 
     return res
@@ -246,7 +246,7 @@ const removeFromCart = asyncHandler(async (req, res) => {
     const updatedCart = await Cart.findById(cart._id)
         .populate(
             "items.product",
-            "name price images stock isActive"
+            "name price discountPercent finalPrice images stock isActive"
         );
 
     return res

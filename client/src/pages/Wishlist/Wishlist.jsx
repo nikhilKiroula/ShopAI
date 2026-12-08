@@ -128,7 +128,7 @@ const Wishlist = () => {
                   text-[#0B57D0]
                 "
               >
-                ₹{Math.round(item.price * 85).toLocaleString("en-IN")}
+                ₹{item.price.toLocaleString("en-IN")}
               </p>
 
               <div className="mt-auto flex gap-3 pt-5">

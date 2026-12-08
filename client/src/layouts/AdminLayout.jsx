@@ -28,6 +28,7 @@ import {
   ShoppingCart,
   Store,
   Users,
+  Percent,
   Menu,
   X,
 } from "lucide-react";
@@ -48,6 +49,11 @@ const NAV_LINKS = [
     to: "/admin/products",
     icon: Package,
     label: "Products",
+  },
+  {
+    to: "/admin/discounts",
+    icon: Percent,
+    label: "Discounts",
   },
   {
     to: "/admin/orders",

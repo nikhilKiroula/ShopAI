@@ -44,6 +44,7 @@ import EditProduct from "../pages/Admin/Products/EditProduct";
 import AdminOrders from "../pages/Admin/Orders/Orders";
 import AdminOrderDetails from "../pages/Admin/Orders/OrderDetails";
 import AdminUsers from "../pages/Admin/Users/Users";
+import AdminDiscounts from "../pages/Admin/Discounts/Discounts";
 
 // =====================================================
 // Authentication Pages
@@ -259,6 +260,15 @@ const router = createBrowserRouter([
 
         // /admin/products/edit/:productId
         element: <EditProduct />,
+      },
+
+      // -------------------------------
+      // Admin Discounts
+      // -------------------------------
+
+      {
+        path: "discounts",
+        element: <AdminDiscounts />,
       },
 
       // -------------------------------

@@ -49,10 +49,6 @@ const ProductDetails = () => {
 
   const wished = isInWishlist(product.id);
 
-  const originalPrice = Math.round(
-    product.price / (1 - product.discount / 100)
-  );
-
   const handleAddToCart = () => {
     addToCart(product, quantity);
 
@@ -152,15 +148,18 @@ const ProductDetails = () => {
               ₹{product.price.toLocaleString("en-IN")}
             </span>
 
-            {/* Original price (strikethrough) */}
-            <span className="text-lg text-gray-400 line-through sm:text-xl">
-              ₹{Math.round(originalPrice).toLocaleString("en-IN")}
-            </span>
+            {/* Original price + discount badge (only when discounted) */}
+            {product.discount > 0 && (
+              <>
+                <span className="text-lg text-gray-400 line-through sm:text-xl">
+                  ₹{product.mrp.toLocaleString("en-IN")}
+                </span>
 
-            {/* Discount badge */}
-            <span className="rounded bg-red-100 px-2 py-1 text-sm font-semibold text-red-600">
-              {product.discount}% OFF
-            </span>
+                <span className="rounded bg-red-100 px-2 py-1 text-sm font-semibold text-red-600">
+                  {product.discount}% OFF
+                </span>
+              </>
+            )}
           </div>
 
           {/* In Stock indicator */}

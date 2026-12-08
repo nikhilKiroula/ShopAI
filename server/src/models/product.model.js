@@ -1,5 +1,7 @@
 import mongoose, { Schema } from "mongoose";
 
+import { computeFinalPrice } from "../utils/pricing-math.js";
+
 const productSchema = new Schema(
     {
 
@@ -18,6 +20,22 @@ const productSchema = new Schema(
         price: {
             type: Number,
             required: true,
+            min: 0,
+        },
+
+        // Discount (in %) set by the admin. "price" stays the original price
+        // (MRP); customers pay "finalPrice".
+        discountPercent: {
+            type: Number,
+            default: 0,
+            min: 0,
+            max: 90,
+        },
+
+        // Price after discount. Kept in the database (not computed on read)
+        // so the store can sort and filter by what customers actually pay.
+        finalPrice: {
+            type: Number,
             min: 0,
         },
 
@@ -80,6 +98,11 @@ const productSchema = new Schema(
         },
     },
     { timestamps: true });
+
+// Keeps finalPrice in sync every time a product is created or saved
+productSchema.pre("validate", function () {
+    this.finalPrice = computeFinalPrice(this.price, this.discountPercent);
+});
 
 const Product = mongoose.model("Product", productSchema);
 

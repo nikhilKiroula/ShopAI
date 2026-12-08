@@ -29,7 +29,7 @@ export const CartProvider = ({ children }) => {
           id: item.product._id,
           cartItemId: item._id,
           title: item.product.name,
-          price: item.product.price,
+          price: item.product.finalPrice ?? item.product.price,
           image: item.product.images?.[0]?.url,
           quantity: item.quantity,
         }));

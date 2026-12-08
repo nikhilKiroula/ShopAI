@@ -6,6 +6,7 @@ import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 import { buildPagination, parsePagination } from "../utils/pagination.js";
+import { computeFinalPrice } from "../utils/pricing-math.js";
 import { reserveStock, restoreStock } from "../utils/stock.js";
 import {
     cancelOrderAtomically,
@@ -84,14 +85,20 @@ const createOrder = asyncHandler(async (req, res) => {
             );
         }
 
-        subtotal += product.price * item.quantity;
+        // Customers pay the discounted price that is live right now
+        const unitPrice = computeFinalPrice(
+            product.price,
+            product.discountPercent
+        );
+
+        subtotal += unitPrice * item.quantity;
 
         // Snapshot of the product at the time of purchase
         orderItems.push({
             product: product._id,
             name: product.name,
             image: product.images?.[0]?.url || "",
-            price: product.price,
+            price: unitPrice,
             quantity: item.quantity,
         });
     }

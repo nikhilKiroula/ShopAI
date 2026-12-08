@@ -40,8 +40,10 @@ export const getProducts = async ({
       id: product._id,
       title: product.name,
       image: product.images?.[0]?.url || "",
-      price: product.price,
-      discount: 20,
+      // price = what the customer pays, mrp = original price before discount
+      price: product.finalPrice ?? product.price,
+      mrp: product.price,
+      discount: product.discountPercent || 0,
       rating: product.ratings?.average || 0,
       ratingCount: product.ratings?.count || 0,
       category: product.category,
@@ -79,8 +81,10 @@ export const getProductById = async (id) => {
       id: product._id,
       title: product.name,
       image: product.images?.[0]?.url || "",
-      price: product.price,
-      discount: 20,
+      // price = what the customer pays, mrp = original price before discount
+      price: product.finalPrice ?? product.price,
+      mrp: product.price,
+      discount: product.discountPercent || 0,
       rating: product.ratings?.average || 0,
       ratingCount: product.ratings?.count || 0,
       description: product.description,
@@ -179,4 +183,24 @@ export const updateProduct = async (productId, formData) => {
 
     throw error;
   }
+};
+
+// Set the discount (in %) of a single product
+export const setProductDiscount = async (productId, discountPercent) => {
+  const response = await api.patch(`/products/${productId}/discount`, {
+    discountPercent,
+  });
+
+  return response.data;
+};
+
+// Apply one discount to all products, a category, or chosen products
+export const setBulkDiscount = async ({ scope, category, discountPercent }) => {
+  const response = await api.patch("/products/admin/discounts", {
+    scope,
+    category,
+    discountPercent,
+  });
+
+  return response.data;
 };

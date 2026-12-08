@@ -13,16 +13,34 @@ import {
 } from "../utils/cloudinary.js";
 import { buildPagination, parsePagination } from "../utils/pagination.js";
 import {
+    MAX_DISCOUNT_PERCENT,
+    finalPriceExpression,
+} from "../utils/pricing-math.js";
+import {
     escapeRegex,
     parseNumber,
     requireString,
 } from "../utils/validators.js";
 
 const PRODUCT_SORTS = {
-    price_asc: { price: 1, _id: 1 },
-    price_desc: { price: -1, _id: 1 },
+    // Sort by what customers actually pay (after discount)
+    price_asc: { finalPrice: 1, _id: 1 },
+    price_desc: { finalPrice: -1, _id: 1 },
     rating: { "ratings.average": -1, _id: 1 },
     newest: { createdAt: -1, _id: 1 },
+};
+
+const parseDiscount = (value) => {
+    const discount = parseNumber(value, "Discount", { integer: true });
+
+    if (discount > MAX_DISCOUNT_PERCENT) {
+        throw new ApiError(
+            400,
+            `Discount cannot be more than ${MAX_DISCOUNT_PERCENT}%`
+        );
+    }
+
+    return discount;
 };
 
 // Multer writes uploads to disk first. Remove them when a request fails
@@ -86,6 +104,7 @@ const createProduct = asyncHandler(async (req, res) => {
             brand: typeof brand === "string" ? brand.trim() : undefined,
             price: parseNumber(price, "Price"),
             stock: parseNumber(stock, "Stock", { integer: true }),
+            discountPercent: parseDiscount(req.body.discountPercent ?? 0),
         };
 
         if (!req.files || req.files.length === 0) {
@@ -297,6 +316,9 @@ const updateProduct = asyncHandler(async (req, res) => {
         if (stock !== undefined) {
             product.stock = parseNumber(stock, "Stock", { integer: true });
         }
+        if (req.body.discountPercent !== undefined) {
+            product.discountPercent = parseDiscount(req.body.discountPercent);
+        }
         if (isActive !== undefined) {
             product.isActive = isActive === true || isActive === "true";
         }
@@ -342,6 +364,85 @@ const updateProduct = asyncHandler(async (req, res) => {
                 200,
                 updatedProduct,
                 "Product updated successfully"
+            )
+        );
+});
+
+// Set the discount of a single product
+const setProductDiscount = asyncHandler(async (req, res) => {
+    const { productId } = req.params;
+    const discountPercent = parseDiscount(req.body.discountPercent);
+
+    // Pipeline update: discount and the final price change together, atomically
+    const product = await Product.findOneAndUpdate(
+        { _id: productId },
+        [
+            {
+                $set: {
+                    discountPercent,
+                    finalPrice: finalPriceExpression(discountPercent),
+                },
+            },
+        ],
+        { returnDocument: "after", updatePipeline: true }
+    );
+
+    if (!product) {
+        throw new ApiError(404, "Product not found");
+    }
+
+    return res
+        .status(200)
+        .json(
+            new ApiResponse(
+                200,
+                product,
+                discountPercent > 0
+                    ? `${discountPercent}% discount applied`
+                    : "Discount removed"
+            )
+        );
+});
+
+// Set the same discount on all products, a whole category, or chosen products
+const setBulkDiscount = asyncHandler(async (req, res) => {
+    const { scope, category, productIds } = req.body;
+    const discountPercent = parseDiscount(req.body.discountPercent);
+
+    const filter = {};
+
+    if (scope === "category") {
+        filter.category = requireString(category, "Category");
+    } else if (scope === "products") {
+        if (!Array.isArray(productIds) || productIds.length === 0) {
+            throw new ApiError(400, "Select at least one product");
+        }
+
+        filter._id = { $in: productIds };
+    } else if (scope !== "all") {
+        throw new ApiError(400, "Scope must be all, category or products");
+    }
+
+    const result = await Product.updateMany(
+        filter,
+        [
+            {
+                $set: {
+                    discountPercent,
+                    finalPrice: finalPriceExpression(discountPercent),
+                },
+            },
+        ],
+        { updatePipeline: true }
+    );
+
+    return res
+        .status(200)
+        .json(
+            new ApiResponse(
+                200,
+                { matched: result.matchedCount, modified: result.modifiedCount },
+                `Discount of ${discountPercent}% applied to ${result.matchedCount} product(s)`
             )
         );
 });
@@ -412,6 +513,8 @@ export {
     getProductById,
     getAdminProductById,
     updateProduct,
+    setProductDiscount,
+    setBulkDiscount,
     deleteProduct,
     getCategories,
 }

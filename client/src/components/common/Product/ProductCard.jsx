@@ -9,15 +9,14 @@ import { useWishlist } from "@/context";
 import toast from "react-hot-toast";
 
 const ProductCard = ({ product }) => {
-  const { id, title, image, price, rating, ratingCount, discount } = product;
+  const { id, title, image, price, mrp, rating, ratingCount, discount } =
+    product;
 
   const { addToCart } = useCart();
 
   const { toggleWishlist, isInWishlist } = useWishlist();
 
   const wished = isInWishlist(id);
-
-  const originalPrice = Math.round(price / (1 - discount / 100));
 
   const handleAddToCart = async () => {
     try {
@@ -71,8 +70,9 @@ const ProductCard = ({ product }) => {
           p-5
         "
       >
-        {/* Discount */}
+        {/* Discount badge (only when the admin set a discount) */}
 
+        {discount > 0 && (
         <span
           className="
             absolute
@@ -90,6 +90,7 @@ const ProductCard = ({ product }) => {
         >
           {discount}% OFF
         </span>
+        )}
 
         {/* Wishlist */}
 
@@ -190,15 +191,17 @@ const ProductCard = ({ product }) => {
             ₹{price.toLocaleString("en-IN")}
           </span>
 
-          <span
-            className="
-              text-sm
-              text-gray-400
-              line-through
-            "
-          >
-            ₹{Math.round(originalPrice + 85).toLocaleString("en-IN")}
-          </span>
+          {discount > 0 && (
+            <span
+              className="
+                text-sm
+                text-gray-400
+                line-through
+              "
+            >
+              ₹{mrp.toLocaleString("en-IN")}
+            </span>
+          )}
         </div>
 
         {/* Add To Cart */}

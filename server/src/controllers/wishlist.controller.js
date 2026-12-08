@@ -51,7 +51,7 @@ const addToWishlist = asyncHandler(async (req, res) => {
         wishlist._id
     ).populate(
         "products",
-        "name price images stock isActive ratings"
+        "name price discountPercent finalPrice images stock isActive ratings category description"
     );
 
     return res
@@ -72,7 +72,7 @@ const getWishlist = asyncHandler(async (req, res) => {
         user: req.user._id,
     }).populate(
         "products",
-        "name price images stock isActive ratings"
+        "name price discountPercent finalPrice images stock isActive ratings category description"
     );
 
     if (!wishlist) {
@@ -134,7 +134,7 @@ const removeFromWishlist = asyncHandler(async (req, res) => {
         wishlist._id
     ).populate(
         "products",
-        "name price images stock isActive ratings"
+        "name price discountPercent finalPrice images stock isActive ratings category description"
     );
 
     return res
