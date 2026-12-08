@@ -1,12 +1,28 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import toast from "react-hot-toast";
 
 import api from "@/services/api.service";
+import Pagination from "@/components/common/Pagination";
+
+const PAGE_SIZE = 20;
+
+const STATUS_FILTERS = [
+    "Pending",
+    "Confirmed",
+    "Processing",
+    "Shipped",
+    "Delivered",
+    "Cancelled",
+];
 
 const Orders = () => {
     // Store all orders fetched from backend
     const [orders, setOrders] = useState([]);
+
+    const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+    const [page, setPage] = useState(1);
+    const [statusFilter, setStatusFilter] = useState("");
 
     // Loading state while fetching orders
     const [isLoading, setIsLoading] = useState(true);
@@ -18,14 +34,21 @@ const Orders = () => {
     // Fetch all orders
     // -------------------------------------------------
 
-    const fetchOrders = async () => {
+    const fetchOrders = useCallback(async () => {
         try {
             setIsLoading(true);
 
-            const response = await api.get("/admin/orders");
+            const response = await api.get("/admin/orders", {
+                params: {
+                    page,
+                    limit: PAGE_SIZE,
+                    status: statusFilter || undefined,
+                },
+            });
 
             // ApiResponse data is available inside response.data.data
             setOrders(response.data.data);
+            setPagination(response.data.pagination);
         } catch (error) {
             toast.error(
                 error.response?.data?.message ||
@@ -34,12 +57,16 @@ const Orders = () => {
         } finally {
             setIsLoading(false);
         }
-    };
+    }, [page, statusFilter]);
 
-    // Fetch orders when page loads
+    // Fetch orders when the page or filter changes
     useEffect(() => {
-        fetchOrders();
-    }, []);
+        const loadOrders = async () => {
+            await fetchOrders();
+        };
+
+        loadOrders();
+    }, [fetchOrders]);
 
     // -------------------------------------------------
     // Update Order Status
@@ -69,6 +96,8 @@ const Orders = () => {
                               ...order,
                               orderStatus:
                                   updatedOrder.orderStatus,
+                              paymentStatus:
+                                  updatedOrder.paymentStatus,
                           }
                         : order
                 )
@@ -114,6 +143,22 @@ const Orders = () => {
                     Manage customer orders and update
                     their status.
                 </p>
+
+                <select
+                    value={statusFilter}
+                    onChange={(e) => {
+                        setStatusFilter(e.target.value);
+                        setPage(1);
+                    }}
+                    className="mt-3 rounded-lg border border-gray-300 bg-white px-3 py-2 text-sm"
+                >
+                    <option value="">All statuses</option>
+                    {STATUS_FILTERS.map((status) => (
+                        <option key={status} value={status}>
+                            {status}
+                        </option>
+                    ))}
+                </select>
             </div>
 
             {/* Empty state */}
@@ -299,6 +344,12 @@ const Orders = () => {
                             </tbody>
                         </table>
                     </div>
+
+                    <Pagination
+                        page={pagination.page}
+                        totalPages={pagination.totalPages}
+                        onPageChange={setPage}
+                    />
                 </div>
             )}
         </section>

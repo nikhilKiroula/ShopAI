@@ -17,27 +17,26 @@ export const createProduct = async (formData) => {
 };
 
 
-export const getProducts = async (category, search) => {
+export const getProducts = async ({
+  category,
+  search,
+  sort,
+  page = 1,
+  limit,
+} = {}) => {
   try {
     const params = new URLSearchParams();
 
-    if (category) {
-      params.append("category", category);
-    }
+    if (category) params.append("category", category);
+    if (search) params.append("search", search);
+    if (sort) params.append("sort", sort);
+    if (limit) params.append("limit", limit);
 
-    if (search) {
-      params.append("search", search);
-    }
+    params.append("page", page);
 
-    const query = params.toString();
+    const response = await api.get(`/products?${params.toString()}`);
 
-    const response = await api.get(
-      query ? `/products?${query}` : "/products",
-    );
-
-    const products = response.data.data;
-
-    return products.map((product) => ({
+    const products = response.data.data.map((product) => ({
       id: product._id,
       title: product.name,
       image: product.images?.[0]?.url || "",
@@ -48,13 +47,25 @@ export const getProducts = async (category, search) => {
       category: product.category,
       description: product.description,
     }));
+
+    return {
+      products,
+      pagination: response.data.pagination || {
+        page: 1,
+        totalPages: 1,
+        total: products.length,
+      },
+    };
   } catch (error) {
     console.error(
       "Error fetching products:",
       error.response?.data || error.message,
     );
 
-    return [];
+    return {
+      products: [],
+      pagination: { page: 1, totalPages: 1, total: 0 },
+    };
   }
 };
 
@@ -99,12 +110,17 @@ export const getCategories = async () => {
   }
 };
 
-// Get all products for Admin Panel
-export const getAdminProducts = async () => {
+// Get a page of products for the Admin Panel
+export const getAdminProducts = async ({ page = 1, limit, search } = {}) => {
   try {
-    const response = await api.get("/products/admin");
+    const response = await api.get("/products/admin", {
+      params: { page, limit, search: search || undefined },
+    });
 
-    return response.data.data;
+    return {
+      products: response.data.data,
+      pagination: response.data.pagination,
+    };
   } catch (error) {
     console.error(
       "Get admin products error:",

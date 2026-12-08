@@ -1,4 +1,9 @@
+import fs from "fs";
+
 import { Product } from "../models/product.model.js";
+import { Order } from "../models/order.model.js";
+import { Cart } from "../models/cart.model.js";
+import { Wishlist } from "../models/wishlist.model.js";
 import { asyncHandler } from "../utils/asyncHandler.js"
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
@@ -6,56 +11,108 @@ import {
     uploadOnCloudinary,
     deleteFromCloudinary,
 } from "../utils/cloudinary.js";
+import { buildPagination, parsePagination } from "../utils/pagination.js";
+import {
+    escapeRegex,
+    parseNumber,
+    requireString,
+} from "../utils/validators.js";
 
-const createProduct = asyncHandler(async (req, res) => {
-    console.log("CREATE PRODUCT API HIT");
+const PRODUCT_SORTS = {
+    price_asc: { price: 1, _id: 1 },
+    price_desc: { price: -1, _id: 1 },
+    rating: { "ratings.average": -1, _id: 1 },
+    newest: { createdAt: -1, _id: 1 },
+};
 
-    const {
-        name,
-        description,
-        price,
-        category,
-        brand,
-        stock
-    } = req.body;
+// Multer writes uploads to disk first. Remove them when a request fails
+// before they reach Cloudinary, so temp files do not pile up.
+const removeLocalFiles = (files = []) => {
+    for (const file of files) {
+        try {
+            if (file?.path && fs.existsSync(file.path)) {
+                fs.unlinkSync(file.path);
+            }
+        } catch (error) {
+            console.error("Could not remove temp file:", error.message);
+        }
+    }
+};
 
-    if (!name || !description || price === undefined || !category || !brand || stock === undefined)
-        throw new ApiError(400, "Name, description, price and category are required");
-
-    if (!req.files || req.files.length === 0)
-        throw new ApiError(400, "At least one product image is required");
-
+// Uploads every file; if one fails, the ones already uploaded are deleted
+// again so no orphaned images are left on Cloudinary.
+const uploadProductImages = async (files) => {
     const uploadedImages = [];
 
-    for (const file of req.files) {
-        const uploadedImage = await uploadOnCloudinary(
-            file.path,
-            "shopai/products"
-        );
-
-        if (!uploadedImage) {
-            throw new ApiError(
-                500,
-                "Failed to upload product image"
+    try {
+        for (const file of files) {
+            const uploadedImage = await uploadOnCloudinary(
+                file.path,
+                "shopai/products"
             );
+
+            if (!uploadedImage) {
+                throw new ApiError(500, "Failed to upload product image");
+            }
+
+            uploadedImages.push({
+                url: uploadedImage.secure_url,
+                publicId: uploadedImage.public_id,
+            });
+        }
+    } catch (error) {
+        for (const image of uploadedImages) {
+            await deleteFromCloudinary(image.publicId);
         }
 
-        uploadedImages.push({
-            url: uploadedImage.secure_url,
-            publicId: uploadedImage.public_id,
-        });
+        removeLocalFiles(files);
+
+        throw error;
     }
 
-    const product = await Product.create({
-        name,
-        description,
-        price,
-        category,
-        brand,
-        stock,
-        images: uploadedImages,
-        createdBy: req.user._id,
-    });
+    return uploadedImages;
+};
+
+const createProduct = asyncHandler(async (req, res) => {
+    let fields;
+
+    try {
+        const { name, description, price, category, brand, stock } = req.body;
+
+        fields = {
+            name: requireString(name, "Name"),
+            description: requireString(description, "Description"),
+            category: requireString(category, "Category"),
+            brand: typeof brand === "string" ? brand.trim() : undefined,
+            price: parseNumber(price, "Price"),
+            stock: parseNumber(stock, "Stock", { integer: true }),
+        };
+
+        if (!req.files || req.files.length === 0) {
+            throw new ApiError(400, "At least one product image is required");
+        }
+    } catch (error) {
+        removeLocalFiles(req.files);
+        throw error;
+    }
+
+    const images = await uploadProductImages(req.files);
+
+    let product;
+
+    try {
+        product = await Product.create({
+            ...fields,
+            images,
+            createdBy: req.user._id,
+        });
+    } catch (error) {
+        for (const image of images) {
+            await deleteFromCloudinary(image.publicId);
+        }
+
+        throw error;
+    }
 
     return res
         .status(201)
@@ -68,56 +125,35 @@ const createProduct = asyncHandler(async (req, res) => {
 
 const getAllProducts = asyncHandler(async (req, res) => {
     const { category, search, sort } = req.query;
+    const pagination = parsePagination(req.query);
 
     const filter = {
         isActive: true,
     };
 
-    // Filter products by category
-    if (category) {
+    // Query values must be plain strings (blocks operator objects like ?category[$ne]=x)
+    if (typeof category === "string" && category) {
         filter.category = category;
     }
 
-    // Search products by name or description
-    if (search) {
+    if (typeof search === "string" && search.trim()) {
+        const pattern = escapeRegex(search.trim());
+
         filter.$or = [
-            {
-                name: {
-                    $regex: search,
-                    $options: "i",
-                },
-            },
-            {
-                description: {
-                    $regex: search,
-                    $options: "i",
-                },
-            },
+            { name: { $regex: pattern, $options: "i" } },
+            { description: { $regex: pattern, $options: "i" } },
         ];
     }
 
-    // Create product query
-    let query = Product.find(filter);
+    const sortBy = PRODUCT_SORTS[sort] || PRODUCT_SORTS.newest;
 
-    // Sort products
-    switch (sort) {
-        case "price_asc":
-            query = query.sort({ price: 1 });
-            break;
-
-        case "price_desc":
-            query = query.sort({ price: -1 });
-            break;
-
-        case "rating":
-            query = query.sort({ "ratings.average": -1 });
-            break;
-
-        default:
-            break;
-    }
-
-    const products = await query;
+    const [products, total] = await Promise.all([
+        Product.find(filter)
+            .sort(sortBy)
+            .skip(pagination.skip)
+            .limit(pagination.limit),
+        Product.countDocuments(filter),
+    ]);
 
     return res
         .status(200)
@@ -125,15 +161,35 @@ const getAllProducts = asyncHandler(async (req, res) => {
             new ApiResponse(
                 200,
                 products,
-                "Products fetched successfully"
+                "Products fetched successfully",
+                buildPagination(pagination, total)
             )
         );
 });
 
 
 const getAdminProducts = asyncHandler(async (req, res) => {
-    
-    const products = await Product.find();
+    const { search } = req.query;
+    const pagination = parsePagination(req.query, 20);
+
+    const filter = {};
+
+    if (typeof search === "string" && search.trim()) {
+        const pattern = escapeRegex(search.trim());
+
+        filter.$or = [
+            { name: { $regex: pattern, $options: "i" } },
+            { category: { $regex: pattern, $options: "i" } },
+        ];
+    }
+
+    const [products, total] = await Promise.all([
+        Product.find(filter)
+            .sort({ createdAt: -1, _id: 1 })
+            .skip(pagination.skip)
+            .limit(pagination.limit),
+        Product.countDocuments(filter),
+    ]);
 
     return res
         .status(200)
@@ -141,7 +197,8 @@ const getAdminProducts = asyncHandler(async (req, res) => {
             new ApiResponse(
                 200,
                 products,
-                "Admin products fetched successfully"
+                "Admin products fetched successfully",
+                buildPagination(pagination, total)
             )
         );
 });
@@ -207,7 +264,13 @@ const getCategories = asyncHandler(async (req, res) => {
 
 const updateProduct = asyncHandler(async (req, res) => {
     const { productId } = req.params;
-    console.log("body", req.body);
+
+    const product = await Product.findById(productId);
+
+    if (!product) {
+        removeLocalFiles(req.files);
+        throw new ApiError(404, "Product not found");
+    }
 
     const {
         name,
@@ -219,53 +282,58 @@ const updateProduct = asyncHandler(async (req, res) => {
         isActive,
     } = req.body;
 
-    const product = await Product.findById(productId);
-
-    if (!product) {
-        throw new ApiError(404, "Product not found");
+    try {
+        if (name !== undefined) product.name = requireString(name, "Name");
+        if (description !== undefined) {
+            product.description = requireString(description, "Description");
+        }
+        if (category !== undefined) {
+            product.category = requireString(category, "Category");
+        }
+        if (brand !== undefined) {
+            product.brand = typeof brand === "string" ? brand.trim() : brand;
+        }
+        if (price !== undefined) product.price = parseNumber(price, "Price");
+        if (stock !== undefined) {
+            product.stock = parseNumber(stock, "Stock", { integer: true });
+        }
+        if (isActive !== undefined) {
+            product.isActive = isActive === true || isActive === "true";
+        }
+    } catch (error) {
+        removeLocalFiles(req.files);
+        throw error;
     }
 
-    // Update normal product fields
-    if (name !== undefined) product.name = name;
-    if (description !== undefined) product.description = description;
-    if (price !== undefined) product.price = price;
-    if (category !== undefined) product.category = category;
-    if (brand !== undefined) product.brand = brand;
-    if (stock !== undefined) product.stock = stock;
-    if (isActive !== undefined) product.isActive = isActive;
+    // Replace images only when new ones are provided
+    let oldImages = [];
 
-    // Update images only when new images are provided
     if (req.files && req.files.length > 0) {
-        // Delete old images from Cloudinary
-        for (const image of product.images) {
-            await deleteFromCloudinary(image.publicId);
-        }
+        // Upload the new images first; old ones are deleted only afterwards,
+        // so a failed upload never leaves the product without images.
+        const uploadedImages = await uploadProductImages(req.files);
 
-        const uploadedImages = [];
-
-        for (const file of req.files) {
-            const uploadedImage = await uploadOnCloudinary(
-                file.path,
-                "shopai/products"
-            );
-
-            if (!uploadedImage) {
-                throw new ApiError(
-                    500,
-                    "Failed to upload product image"
-                );
-            }
-
-            uploadedImages.push({
-                url: uploadedImage.secure_url,
-                publicId: uploadedImage.public_id,
-            });
-        }
-
+        oldImages = product.images;
         product.images = uploadedImages;
     }
 
-    const updatedProduct = await product.save();
+    let updatedProduct;
+
+    try {
+        updatedProduct = await product.save();
+    } catch (error) {
+        if (oldImages.length > 0) {
+            for (const image of product.images) {
+                await deleteFromCloudinary(image.publicId);
+            }
+        }
+
+        throw error;
+    }
+
+    for (const image of oldImages) {
+        await deleteFromCloudinary(image.publicId);
+    }
 
     return res
         .status(200)
@@ -277,6 +345,7 @@ const updateProduct = asyncHandler(async (req, res) => {
             )
         );
 });
+
 const deleteProduct = asyncHandler(async (req, res) => {
     const { productId } = req.params;
 
@@ -286,7 +355,38 @@ const deleteProduct = asyncHandler(async (req, res) => {
         throw new ApiError(404, "Product not found");
     }
 
-    // Delete images from Cloudinary
+    // Nobody should keep a product that is going away in their cart / wishlist
+    await Promise.all([
+        Cart.updateMany(
+            { "items.product": product._id },
+            { $pull: { items: { product: product._id } } }
+        ),
+        Wishlist.updateMany(
+            { products: product._id },
+            { $pull: { products: product._id } }
+        ),
+    ]);
+
+    // Products that appear in past orders are kept (hidden from the store),
+    // so order history, invoices and refunds keep working.
+    const hasOrders = await Order.exists({ "items.product": product._id });
+
+    if (hasOrders) {
+        product.isActive = false;
+
+        await product.save();
+
+        return res
+            .status(200)
+            .json(
+                new ApiResponse(
+                    200,
+                    product,
+                    "Product has order history, so it was deactivated instead of deleted"
+                )
+            );
+    }
+
     for (const image of product.images) {
         await deleteFromCloudinary(image.publicId);
     }

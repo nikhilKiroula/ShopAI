@@ -1,26 +1,86 @@
 import { Review } from "../models/review.model.js";
 import { Product } from "../models/product.model.js";
+import { Order } from "../models/order.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { parseNumber, requireString } from "../utils/validators.js";
+
+const MAX_COMMENT_LENGTH = 1000;
+
+// Recomputes a product's average rating and review count from its reviews.
+// Uses updateOne, so no other product field is validated or overwritten.
+const recalculateProductRating = async (productId) => {
+    const [stats] = await Review.aggregate([
+        { $match: { product: productId } },
+        {
+            $group: {
+                _id: "$product",
+                average: { $avg: "$ratings" },
+                count: { $sum: 1 },
+            },
+        },
+    ]);
+
+    await Product.updateOne(
+        { _id: productId },
+        {
+            $set: {
+                "ratings.average": stats
+                    ? Number(stats.average.toFixed(1))
+                    : 0,
+                "ratings.count": stats ? stats.count : 0,
+            },
+        }
+    );
+};
+
+const parseReviewInput = (body) => {
+    const ratings = parseNumber(body.ratings, "Rating", {
+        min: 1,
+        integer: true,
+    });
+
+    if (ratings > 5) {
+        throw new ApiError(400, "Rating must be between 1 and 5");
+    }
+
+    const comment = requireString(body.comment, "Comment");
+
+    if (comment.length > MAX_COMMENT_LENGTH) {
+        throw new ApiError(
+            400,
+            `Comment must be at most ${MAX_COMMENT_LENGTH} characters`
+        );
+    }
+
+    return { ratings, comment };
+};
 
 
 // Create Review
 const createReview = asyncHandler(async (req, res) => {
     const { productId } = req.params;
-    const { ratings, comment } = req.body;
-
-    if (ratings === undefined || !comment) {
-        throw new ApiError(
-            400,
-            "Rating and comment are required"
-        );
-    }
+    const { ratings, comment } = parseReviewInput(req.body);
 
     const product = await Product.findById(productId);
 
     if (!product) {
         throw new ApiError(404, "Product not found");
+    }
+
+    // Only customers who actually received the product can review it
+    const hasPurchased = await Order.exists({
+        user: req.user._id,
+        orderStatus: "Delivered",
+        "items.product": product._id,
+    });
+
+    if (!hasPurchased) {
+        throw new ApiError(
+            403,
+            "You can review a product only after it has been delivered to you"
+        );
     }
 
     const existingReview = await Review.findOne({
@@ -42,22 +102,7 @@ const createReview = asyncHandler(async (req, res) => {
         comment,
     });
 
-    const reviews = await Review.find({
-        product: productId,
-    });
-
-    const totalRating = reviews.reduce(
-        (sum, review) => sum + review.ratings,
-        0
-    );
-
-    product.ratings.average = Number(
-        (totalRating / reviews.length).toFixed(1)
-    );
-
-    product.ratings.count = reviews.length;
-
-    await product.save();
+    await recalculateProductRating(product._id);
 
     return res
         .status(201)
@@ -102,14 +147,7 @@ const getProductReviews = asyncHandler(async (req, res) => {
 // Update Review
 const updateReview = asyncHandler(async (req, res) => {
     const { reviewId } = req.params;
-    const { ratings, comment } = req.body;
-
-    if (ratings === undefined || !comment) {
-        throw new ApiError(
-            400,
-            "Rating and comment are required"
-        );
-    }
+    const { ratings, comment } = parseReviewInput(req.body);
 
     const review = await Review.findById(reviewId);
 
@@ -129,26 +167,7 @@ const updateReview = asyncHandler(async (req, res) => {
 
     await review.save();
 
-    const reviews = await Review.find({
-        product: review.product,
-    });
-
-    const totalRating = reviews.reduce(
-        (sum, review) => sum + review.ratings,
-        0
-    );
-
-    const product = await Product.findById(review.product);
-
-    if (product) {
-        product.ratings.average = Number(
-            (totalRating / reviews.length).toFixed(1)
-        );
-
-        product.ratings.count = reviews.length;
-
-        await product.save();
-    }
+    await recalculateProductRating(review.product);
 
     return res
         .status(200)
@@ -162,7 +181,7 @@ const updateReview = asyncHandler(async (req, res) => {
 });
 
 
-// Delete Review
+// Delete Review (the author, or an admin moderating)
 const deleteReview = asyncHandler(async (req, res) => {
     const { reviewId } = req.params;
 
@@ -172,42 +191,18 @@ const deleteReview = asyncHandler(async (req, res) => {
         throw new ApiError(404, "Review not found");
     }
 
-    if (review.user.toString() !== req.user._id.toString()) {
+    const isOwner = review.user.toString() === req.user._id.toString();
+
+    if (!isOwner && req.user.role !== "admin") {
         throw new ApiError(
             403,
             "You can only delete your own review"
         );
     }
 
-    const productId = review.product;
-
     await Review.findByIdAndDelete(reviewId);
 
-    const reviews = await Review.find({
-        product: productId,
-    });
-
-    const product = await Product.findById(productId);
-
-    if (product) {
-        if (reviews.length === 0) {
-            product.ratings.average = 0;
-            product.ratings.count = 0;
-        } else {
-            const totalRating = reviews.reduce(
-                (sum, review) => sum + review.ratings,
-                0
-            );
-
-            product.ratings.average = Number(
-                (totalRating / reviews.length).toFixed(1)
-            );
-
-            product.ratings.count = reviews.length;
-        }
-
-        await product.save();
-    }
+    await recalculateProductRating(review.product);
 
     return res
         .status(200)

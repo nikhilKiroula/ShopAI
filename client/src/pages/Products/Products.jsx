@@ -1,7 +1,8 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useState } from "react";
 import { useSearchParams } from "react-router-dom";
 
 import { ProductGrid } from "@/components/common/Product";
+import Pagination from "@/components/common/Pagination";
 
 import { getProducts } from "@/services/product.service";
 
@@ -20,52 +21,86 @@ const categoryTitles = {
   offers: "Offers",
 };
 
+const PAGE_SIZE = 12;
+
+// UI sort option -> API sort value
+const SORT_OPTIONS = {
+  featured: "newest",
+  low: "price_asc",
+  high: "price_desc",
+  rating: "rating",
+};
+
 const Products = () => {
   const [products, setProducts] = useState([]);
+  const [pagination, setPagination] = useState({
+    page: 1,
+    totalPages: 1,
+    total: 0,
+  });
   const [loading, setLoading] = useState(true);
-  const [sortBy, setSortBy] = useState("featured");
 
-  const [searchParams] = useSearchParams();
+  const [searchParams, setSearchParams] = useSearchParams();
 
   const category = searchParams.get("category");
   const search = searchParams.get("search") || "";
+  const sortBy = SORT_OPTIONS[searchParams.get("sort")]
+    ? searchParams.get("sort")
+    : "featured";
+  const page = Math.max(parseInt(searchParams.get("page"), 10) || 1, 1);
 
-  // Fetch products from the backend
+  // Fetch the current page from the backend (filtering, sorting and
+  // pagination are all done by the server)
   useEffect(() => {
+    let ignore = false;
+
     const fetchProducts = async () => {
       setLoading(true);
 
-      const data = await getProducts(category, search);
+      const data = await getProducts({
+        category,
+        search,
+        sort: SORT_OPTIONS[sortBy],
+        page,
+        limit: PAGE_SIZE,
+      });
 
-      setProducts(data);
+      if (ignore) return;
+
+      setProducts(data.products);
+      setPagination(data.pagination);
       setLoading(false);
     };
 
     fetchProducts();
-  }, [category, search]);
 
-  // Category & Search filtering is handled by the backend.
-  const filteredProducts = products;
+    return () => {
+      ignore = true;
+    };
+  }, [category, search, sortBy, page]);
 
-  
-  // Sort products on the frontend for now.
-  const sortedProducts = useMemo(() => {
-    const sorted = [...filteredProducts];
+  const updateParams = (changes) => {
+    const next = new URLSearchParams(searchParams);
 
-    switch (sortBy) {
-      case "low":
-        return sorted.sort((a, b) => a.price - b.price);
+    Object.entries(changes).forEach(([key, value]) => {
+      if (value === null || value === undefined || value === "") {
+        next.delete(key);
+      } else {
+        next.set(key, value);
+      }
+    });
 
-      case "high":
-        return sorted.sort((a, b) => b.price - a.price);
+    setSearchParams(next);
+  };
 
-      case "rating":
-        return sorted.sort((a, b) => b.rating - a.rating);
+  const handleSortChange = (value) => {
+    updateParams({ sort: value === "featured" ? null : value, page: null });
+  };
 
-      default:
-        return sorted;
-    }
-  }, [filteredProducts, sortBy]);
+  const handlePageChange = (newPage) => {
+    updateParams({ page: newPage === 1 ? null : newPage });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  };
 
   if (loading) {
     return (
@@ -96,7 +131,7 @@ const Products = () => {
           </h1>
 
           <p className="mt-1 text-gray-500">
-            {filteredProducts.length} Products Found
+            {pagination.total} Products Found
             {search && (
               <span className="ml-2 font-medium text-[#0B57D0]">
                 for "{search}"
@@ -109,7 +144,7 @@ const Products = () => {
 
         <select
           value={sortBy}
-          onChange={(e) => setSortBy(e.target.value)}
+          onChange={(e) => handleSortChange(e.target.value)}
           className="
             cursor-pointer
             rounded-lg
@@ -141,8 +176,16 @@ const Products = () => {
 
       {/* Products */}
 
-      {filteredProducts.length > 0 ? (
-        <ProductGrid products={sortedProducts} />
+      {products.length > 0 ? (
+        <>
+          <ProductGrid products={products} />
+
+          <Pagination
+            page={pagination.page}
+            totalPages={pagination.totalPages}
+            onPageChange={handlePageChange}
+          />
+        </>
       ) : (
         <div
           className="

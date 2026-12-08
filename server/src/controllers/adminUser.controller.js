@@ -2,6 +2,8 @@ import { User } from "../models/user.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { buildPagination, parsePagination } from "../utils/pagination.js";
+import { escapeRegex } from "../utils/validators.js";
 
 // =====================================================
 // Get All Users
@@ -9,38 +11,35 @@ import { asyncHandler } from "../utils/asyncHandler.js";
 
 const getAllUsers = asyncHandler(async (req, res) => {
     const { search } = req.query;
+    const pagination = parsePagination(req.query, 20);
 
     const filter = {};
 
-    // Search by name or email
-    if (search) {
+    // Search by name or email (input is escaped so it cannot be abused as a regex)
+    if (typeof search === "string" && search.trim()) {
+        const pattern = escapeRegex(search.trim());
+
         filter.$or = [
-            {
-                name: {
-                    $regex: search,
-                    $options: "i",
-                },
-            },
-            {
-                email: {
-                    $regex: search,
-                    $options: "i",
-                },
-            },
+            { name: { $regex: pattern, $options: "i" } },
+            { email: { $regex: pattern, $options: "i" } },
         ];
     }
 
-    const users = await User.find(filter)
-        .select("-password -refreshToken")
-        .sort({
-            createdAt: -1,
-        });
+    const [users, total] = await Promise.all([
+        User.find(filter)
+            .select("-password -refreshToken -resetPasswordToken -resetPasswordExpires")
+            .sort({ createdAt: -1 })
+            .skip(pagination.skip)
+            .limit(pagination.limit),
+        User.countDocuments(filter),
+    ]);
 
     return res.status(200).json(
         new ApiResponse(
             200,
             users,
-            "Users fetched successfully"
+            "Users fetched successfully",
+            buildPagination(pagination, total)
         )
     );
 });
@@ -135,6 +134,11 @@ const toggleUserStatus = asyncHandler(async (req, res) => {
     }
 
     user.isActive = !user.isActive;
+
+    // Deactivating also ends the user's session so the ban applies immediately
+    if (!user.isActive) {
+        user.refreshToken = null;
+    }
 
     await user.save();
 

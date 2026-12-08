@@ -4,6 +4,18 @@ import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
 
+// Products can be deleted after being added to a cart. Hide those entries so
+// the client never receives an item with a null product.
+const withoutMissingProducts = (cart) => {
+    if (!cart) return cart;
+
+    const plainCart = cart.toObject();
+
+    plainCart.items = plainCart.items.filter((item) => item.product);
+
+    return plainCart;
+};
+
 // Add Product to Cart
 const addToCart = asyncHandler(async (req, res) => {
     const { productId } = req.params;
@@ -80,7 +92,7 @@ const addToCart = asyncHandler(async (req, res) => {
         .json(
             new ApiResponse(
                 200,
-                updatedCart,
+                withoutMissingProducts(updatedCart),
                 "Product added to cart successfully"
             )
         );
@@ -115,7 +127,7 @@ const getCart = asyncHandler(async (req, res) => {
         .json(
             new ApiResponse(
                 200,
-                cart,
+                withoutMissingProducts(cart),
                 "Cart fetched successfully"
             )
         );
@@ -193,7 +205,7 @@ const updateCartItem = asyncHandler(async (req, res) => {
         .json(
             new ApiResponse(
                 200,
-                updatedCart,
+                withoutMissingProducts(updatedCart),
                 "Cart item updated successfully"
             )
         );
@@ -242,7 +254,7 @@ const removeFromCart = asyncHandler(async (req, res) => {
         .json(
             new ApiResponse(
                 200,
-                updatedCart,
+                withoutMissingProducts(updatedCart),
                 "Product removed from cart successfully"
             )
         );

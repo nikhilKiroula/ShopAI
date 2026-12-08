@@ -1,18 +1,25 @@
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import toast from "react-hot-toast";
 import { useNavigate } from "react-router-dom";
 
+import Pagination from "@/components/common/Pagination";
 import { getAdminProducts, deleteProduct } from "@/services/product.service";
+
+const PAGE_SIZE = 20;
+
 const Products = () => {
   const [products, setProducts] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
+  const [page, setPage] = useState(1);
   const [loading, setLoading] = useState(true);
   const navigate = useNavigate();
 
-  const fetchProducts = async () => {
+  const fetchProducts = useCallback(async () => {
     try {
-      const data = await getAdminProducts();
+      const data = await getAdminProducts({ page, limit: PAGE_SIZE });
 
-      setProducts(data);
+      setProducts(data.products);
+      setPagination(data.pagination);
     } catch (error) {
       console.error(error);
 
@@ -20,11 +27,15 @@ const Products = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page]);
 
   useEffect(() => {
-    fetchProducts();
-  }, []);
+    const loadProducts = async () => {
+      await fetchProducts();
+    };
+
+    loadProducts();
+  }, [fetchProducts]);
 
   if (loading) {
     return (
@@ -42,14 +53,12 @@ const Products = () => {
     if (!confirmDelete) return;
 
     try {
-      await deleteProduct(productId);
+      const response = await deleteProduct(productId);
 
-      toast.success("Product deleted successfully");
+      // Products with order history are deactivated instead of deleted
+      toast.success(response?.message || "Product deleted successfully");
 
-      // Remove the deleted product from the current list
-      setProducts((prev) =>
-        prev.filter((product) => product._id !== productId),
-      );
+      await fetchProducts();
     } catch (error) {
       console.error(error);
 
@@ -65,7 +74,7 @@ const Products = () => {
         <div className="mb-8">
           <h1 className="text-3xl font-bold text-gray-900">Products</h1>
 
-          <p className="mt-1 text-gray-500">{products.length} products found</p>
+          <p className="mt-1 text-gray-500">{pagination.total} products found</p>
         </div>
 
         <div className="mb-8">
@@ -195,6 +204,12 @@ const Products = () => {
           </tbody>
         </table>
       </div>
+
+      <Pagination
+        page={pagination.page}
+        totalPages={pagination.totalPages}
+        onPageChange={setPage}
+      />
 
       {/* Empty State */}
 

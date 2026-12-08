@@ -12,8 +12,8 @@ const Home = () => {
 
   useEffect(() => {
     const fetchProducts = async () => {
-      const data = await getProducts();
-      setProducts(data);
+      const data = await getProducts({ limit: 12 });
+      setProducts(data.products);
     };
 
     fetchProducts();

@@ -3,10 +3,15 @@ import { Search, ShieldCheck, ShieldOff } from "lucide-react";
 import toast from "react-hot-toast";
 
 import api from "@/services/api.service";
+import Pagination from "@/components/common/Pagination";
+
+const PAGE_SIZE = 20;
 
 const Users = () => {
     const [users, setUsers] = useState([]);
     const [search, setSearch] = useState("");
+    const [appliedSearch, setAppliedSearch] = useState("");
+    const [pagination, setPagination] = useState({ page: 1, totalPages: 1, total: 0 });
     const [isLoading, setIsLoading] = useState(true);
     const [updatingUserId, setUpdatingUserId] = useState(null);
 
@@ -14,17 +19,22 @@ const Users = () => {
     // Fetch Users
     // =====================================================
 
-    const fetchUsers = async (searchValue = "") => {
+    const fetchUsers = async (searchValue = "", page = 1) => {
         try {
             setIsLoading(true);
 
             const response = await api.get("/admin/users", {
                 params: {
                     search: searchValue || undefined,
+                    page,
+                    limit: PAGE_SIZE,
                 },
             });
 
             setUsers(response.data.data || []);
+            setPagination(
+                response.data.pagination || { page: 1, totalPages: 1, total: 0 }
+            );
         } catch (error) {
             toast.error(
                 error.response?.data?.message ||
@@ -40,7 +50,11 @@ const Users = () => {
     // =====================================================
 
     useEffect(() => {
-        fetchUsers();
+        const loadUsers = async () => {
+            await fetchUsers();
+        };
+
+        loadUsers();
     }, []);
 
     // =====================================================
@@ -49,7 +63,12 @@ const Users = () => {
 
     const handleSearch = (e) => {
         e.preventDefault();
-        fetchUsers(search);
+        setAppliedSearch(search);
+        fetchUsers(search, 1);
+    };
+
+    const handlePageChange = (page) => {
+        fetchUsers(appliedSearch, page);
     };
 
     // =====================================================
@@ -359,6 +378,12 @@ const Users = () => {
                     </table>
 
                 </div>
+
+                <Pagination
+                    page={pagination.page}
+                    totalPages={pagination.totalPages}
+                    onPageChange={handlePageChange}
+                />
 
             </div>
         </div>
