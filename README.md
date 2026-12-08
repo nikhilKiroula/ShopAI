@@ -1116,3 +1116,55 @@ This structure keeps frontend presentation, API communication, backend business 
 **Nikhil Singh Kiroula**
 
 Full Stack MERN Developer
+---
+
+# ⚙️ Local Setup
+
+```bash
+# 1. API
+cd server
+cp .env.example .env      # fill in the values
+npm install
+npm run dev               # http://localhost:5000
+npm test                  # unit tests for the shared helpers
+
+# 2. Web app
+cd client
+cp .env.example .env      # optional locally (defaults to http://localhost:5000/api)
+npm install
+npm run dev               # http://localhost:5173
+```
+
+## Environment variables
+
+| Where | Variable | Purpose |
+| --- | --- | --- |
+| server | `MONGODB_URI` | MongoDB connection string |
+| server | `ACCESS_TOKEN_SECRET`, `REFRESH_TOKEN_SECRET` | JWT signing secrets |
+| server | `CLIENT_URL` | Frontend URL used in password-reset emails |
+| server | `CORS_ORIGINS` | Comma-separated allowed browser origins |
+| server | `CLOUDINARY_*` | Product image uploads |
+| server | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | Online payments and refunds |
+| server | `RAZORPAY_WEBHOOK_SECRET` | Verifies Razorpay webhooks (see below) |
+| server | `UNPAID_ORDER_EXPIRY_MINUTES` | Unpaid online orders are auto-cancelled after this long (default 30) |
+| server | `RESEND_API_KEY`, `MAIL_FROM` | Transactional email |
+| client | `VITE_API_URL` | API base URL (production builds fall back to the deployed API) |
+
+## Razorpay webhook
+
+Payments are confirmed by the browser **and** by a Razorpay webhook, so an order is
+still marked paid if the customer closes the tab right after paying.
+
+In the Razorpay dashboard add a webhook pointing to
+`https://<your-api>/api/payments/webhook`, subscribe to `payment.captured` and
+`order.paid`, and put the secret you chose in `RAZORPAY_WEBHOOK_SECRET`.
+
+## Behaviour worth knowing
+
+- Stock is reserved atomically when an order is placed and released when it is cancelled
+  or when an unpaid online order expires.
+- Customers cannot cancel a paid online order; an admin cancels it and then uses
+  **Refund Payment**, which issues a real Razorpay refund.
+- A product that appears in past orders is deactivated instead of deleted, so order
+  history keeps working.
+- Reviews are limited to customers whose order containing the product was delivered.
