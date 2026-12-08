@@ -8,7 +8,19 @@ import { Payment } from "../models/payment.model.js";
 import { ApiError } from "../utils/ApiError.js";
 import { ApiResponse } from "../utils/ApiResponse.js";
 import { asyncHandler } from "../utils/asyncHandler.js";
+import { refundOrderPayment } from "../utils/orderService.js";
 
+
+// Constant-time comparison so signatures cannot be guessed byte by byte
+const safeEqual = (a, b) => {
+    const bufferA = Buffer.from(String(a));
+    const bufferB = Buffer.from(String(b));
+
+    return (
+        bufferA.length === bufferB.length &&
+        crypto.timingSafeEqual(bufferA, bufferB)
+    );
+};
 
 // Create Razorpay Order
 const createPaymentOrder = asyncHandler(async (req, res) => {
@@ -58,7 +70,7 @@ const createPaymentOrder = asyncHandler(async (req, res) => {
         order: order._id,
     });
 
-    if (existingPayment && existingPayment.status !== "Failed") {
+    if (existingPayment && existingPayment.status === "Created") {
         return res
             .status(200)
             .json(
@@ -85,7 +97,7 @@ const createPaymentOrder = asyncHandler(async (req, res) => {
         receipt: order._id.toString(),
     });
 
-    // A failed signature must get a fresh Razorpay order before retrying.
+    // A failed attempt must get a fresh Razorpay order before retrying.
     const payment = existingPayment
         ? await Payment.findByIdAndUpdate(
             existingPayment._id,
@@ -96,7 +108,7 @@ const createPaymentOrder = asyncHandler(async (req, res) => {
                 amount: order.totalAmount,
                 status: "Created",
             },
-            { new: true }
+            { returnDocument: "after" }
         )
         : await Payment.create({
             user: req.user._id,
@@ -125,6 +137,119 @@ const createPaymentOrder = asyncHandler(async (req, res) => {
         );
 });
 
+
+// Confirms with Razorpay that the money was really captured for the right
+// order and amount, then marks the payment and the order as paid.
+// Used by both the browser verify call and the Razorpay webhook, and safe to
+// run more than once for the same payment.
+const confirmPayment = async ({
+    payment,
+    razorpayPaymentId,
+    razorpaySignature = null,
+}) => {
+    const order = await Order.findById(payment.order);
+
+    if (!order) {
+        throw new ApiError(404, "Order not found");
+    }
+
+    if (payment.status === "Paid" || payment.status === "Refunded") {
+        return { payment, order, cancelled: false };
+    }
+
+    let razorpayPayment;
+
+    try {
+        razorpayPayment = await razorpay.payments.fetch(razorpayPaymentId);
+    } catch {
+        throw new ApiError(
+            502,
+            "Could not verify the payment with Razorpay"
+        );
+    }
+
+    const expectedAmount = Math.round(order.totalAmount * 100);
+
+    if (razorpayPayment.order_id !== payment.razorpayOrderId) {
+        throw new ApiError(400, "Payment does not belong to this order");
+    }
+
+    if (razorpayPayment.amount !== expectedAmount) {
+        throw new ApiError(400, "Payment amount does not match the order");
+    }
+
+    // Accounts without auto-capture leave payments "authorized"
+    if (razorpayPayment.status === "authorized") {
+        razorpayPayment = await razorpay.payments.capture(
+            razorpayPaymentId,
+            expectedAmount,
+            "INR"
+        );
+    }
+
+    if (razorpayPayment.status !== "captured") {
+        throw new ApiError(400, "Payment has not been completed");
+    }
+
+    // Only one caller (browser or webhook) gets to flip the payment to Paid
+    const claimedPayment = await Payment.findOneAndUpdate(
+        { _id: payment._id, status: { $in: ["Created", "Failed"] } },
+        {
+            $set: {
+                status: "Paid",
+                razorpayPaymentId,
+                razorpaySignature,
+            },
+        },
+        { returnDocument: "after" }
+    );
+
+    if (!claimedPayment) {
+        const latestPayment = await Payment.findById(payment._id);
+
+        return { payment: latestPayment, order, cancelled: false };
+    }
+
+    await Order.updateOne(
+        { _id: order._id, paymentStatus: { $in: ["Pending", "Failed"] } },
+        {
+            $set: {
+                paymentStatus: "Paid",
+                paymentId: razorpayPaymentId,
+                paidAt: new Date(),
+            },
+        }
+    );
+
+    await Order.updateOne(
+        { _id: order._id, orderStatus: "Pending" },
+        { $set: { orderStatus: "Confirmed" } }
+    );
+
+    let updatedOrder = await Order.findById(order._id);
+
+    // The order was cancelled (e.g. payment window expired) before the money
+    // arrived. Give the money back instead of keeping it.
+    if (updatedOrder.orderStatus === "Cancelled") {
+        try {
+            updatedOrder = await refundOrderPayment(updatedOrder);
+        } catch (error) {
+            console.error(
+                `Auto-refund failed for order ${updatedOrder._id}:`,
+                error.message
+            );
+        }
+
+        return {
+            payment: claimedPayment,
+            order: updatedOrder,
+            cancelled: true,
+        };
+    }
+
+    return { payment: claimedPayment, order: updatedOrder, cancelled: false };
+};
+
 const verifyPayment = asyncHandler(async (req, res) => {
     const {
         razorpayOrderId,
@@ -133,6 +258,9 @@ const verifyPayment = asyncHandler(async (req, res) => {
     } = req.body;
 
     if (
+        typeof razorpayOrderId !== "string" ||
+        typeof razorpayPaymentId !== "string" ||
+        typeof razorpaySignature !== "string" ||
         !razorpayOrderId ||
         !razorpayPaymentId ||
         !razorpaySignature
@@ -180,11 +308,11 @@ const verifyPayment = asyncHandler(async (req, res) => {
         )
         .digest("hex");
 
-    if (
-        generatedSignature !== razorpaySignature
-    ) {
-        payment.status = "Failed";
-        await payment.save();
+    if (!safeEqual(generatedSignature, razorpaySignature)) {
+        await Payment.updateOne(
+            { _id: payment._id, status: "Created" },
+            { $set: { status: "Failed" } }
+        );
 
         throw new ApiError(
             400,
@@ -192,34 +320,18 @@ const verifyPayment = asyncHandler(async (req, res) => {
         );
     }
 
-    payment.razorpayPaymentId =
-        razorpayPaymentId;
-
-    payment.razorpaySignature =
-        razorpaySignature;
-
-    payment.status = "Paid";
-
-    await payment.save();
-
-    const order = await Order.findOne({
-        _id: payment.order,
-        user: req.user._id,
+    const result = await confirmPayment({
+        payment,
+        razorpayPaymentId,
+        razorpaySignature,
     });
 
-    if (!order) {
+    if (result.cancelled) {
         throw new ApiError(
-            404,
-            "Order not found"
+            409,
+            "This order was cancelled before the payment completed. Your payment will be refunded."
         );
     }
-
-    order.paymentStatus = "Paid";
-    order.paymentId = razorpayPaymentId;
-    order.paidAt = new Date();
-    order.orderStatus = "Confirmed";
-
-    await order.save();
 
     return res
         .status(200)
@@ -227,15 +339,87 @@ const verifyPayment = asyncHandler(async (req, res) => {
             new ApiResponse(
                 200,
                 {
-                    payment,
-                    order,
+                    payment: result.payment,
+                    order: result.order,
                 },
                 "Payment verified successfully"
             )
         );
 });
 
+// Razorpay server-to-server notification. Confirms the payment even if the
+// customer closed the browser before the verify call happened.
+const razorpayWebhook = async (req, res) => {
+    const secret = process.env.RAZORPAY_WEBHOOK_SECRET;
+
+    if (!secret) {
+        console.error("RAZORPAY_WEBHOOK_SECRET is not configured");
+
+        return res.status(503).json({
+            success: false,
+            message: "Webhook is not configured",
+        });
+    }
+
+    const signature = req.headers["x-razorpay-signature"];
+    const rawBody = req.body;
+
+    if (!signature || !Buffer.isBuffer(rawBody)) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid webhook request",
+        });
+    }
+
+    const expectedSignature = crypto
+        .createHmac("sha256", secret)
+        .update(rawBody)
+        .digest("hex");
+
+    if (!safeEqual(expectedSignature, signature)) {
+        return res.status(400).json({
+            success: false,
+            message: "Invalid webhook signature",
+        });
+    }
+
+    try {
+        const event = JSON.parse(rawBody.toString("utf8"));
+
+        if (["payment.captured", "order.paid"].includes(event.event)) {
+            const entity = event.payload?.payment?.entity;
+
+            const payment = entity?.order_id
+                ? await Payment.findOne({ razorpayOrderId: entity.order_id })
+                : null;
+
+            if (payment) {
+                await confirmPayment({
+                    payment,
+                    razorpayPaymentId: entity.id,
+                });
+            }
+        }
+
+        return res.status(200).json({ success: true });
+    } catch (error) {
+        console.error("Razorpay webhook error:", error.message);
+
+        // 4xx errors will never succeed on retry, so acknowledge them.
+        // Anything else returns 500 so Razorpay delivers the event again.
+        const retryable = !(
+            error instanceof ApiError && error.statusCode < 500
+        );
+
+        return res.status(retryable ? 500 : 200).json({
+            success: false,
+            message: "Webhook processing failed",
+        });
+    }
+};
+
 export {
     createPaymentOrder,
     verifyPayment,
+    razorpayWebhook,
 };

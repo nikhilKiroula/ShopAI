@@ -36,3 +36,16 @@ export const openRazorpayCheckout = (payment) =>
 
     checkout.open();
   });
+
+// Full online payment flow for an existing ONLINE order:
+// create the Razorpay order, open checkout, then verify on the server.
+export const payForOrder = async (orderId) => {
+  const payment = await createPaymentOrder(orderId);
+  const result = await openRazorpayCheckout(payment);
+
+  return verifyPayment({
+    razorpayOrderId: result.razorpay_order_id,
+    razorpayPaymentId: result.razorpay_payment_id,
+    razorpaySignature: result.razorpay_signature,
+  });
+};

@@ -1,4 +1,4 @@
-import mongoose, { mongo, Schema } from "mongoose";
+import mongoose, { Schema } from "mongoose";
 
 const paymentSchema = new Schema(
     {
@@ -39,7 +39,7 @@ const paymentSchema = new Schema(
 
         status: {
             type: String,
-            enum: ["Created", "Paid", "Failed"],
+            enum: ["Created", "Paid", "Failed", "Refunded"],
             default: "Created",
         },
 

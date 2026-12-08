@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router-dom";
 import toast from "react-hot-toast";
 
 import api from "@/services/api.service";
+import { payForOrder } from "@/services/payment.service";
 
 const OrderDetails = () => {
   // Get order ID from URL
@@ -19,30 +20,65 @@ const OrderDetails = () => {
   // Cancel loading state
   const [cancelling, setCancelling] = useState(false);
 
+  // Bumping this reloads the order (after cancelling or paying)
+  const [reloadKey, setReloadKey] = useState(0);
+  const reloadOrder = () => setReloadKey((key) => key + 1);
+
+  // Payment in progress
+  const [paying, setPaying] = useState(false);
+
   // Fetch single order
-  const fetchOrder = async () => {
+  useEffect(() => {
+    let ignore = false;
+
+    const loadOrder = async () => {
+      try {
+        const response = await api.get(`/orders/${orderId}`);
+
+        if (!ignore) {
+          setOrder(response.data.data);
+        }
+      } catch (error) {
+        console.error(error);
+
+        toast.error(
+          error.response?.data?.message || "Failed to fetch order",
+        );
+
+        navigate("/orders");
+      } finally {
+        if (!ignore) {
+          setLoading(false);
+        }
+      }
+    };
+
+    loadOrder();
+
+    return () => {
+      ignore = true;
+    };
+  }, [orderId, reloadKey, navigate]);
+
+  // Pay for an online order that is still unpaid
+  const handlePayNow = async () => {
     try {
-      const response = await api.get(`/orders/${orderId}`);
+      setPaying(true);
 
-      setOrder(response.data.data);
+      await payForOrder(orderId);
+
+      toast.success("Payment successful! Order confirmed.");
     } catch (error) {
-      console.error(error);
-
       toast.error(
         error.response?.data?.message ||
-          "Failed to fetch order",
+          error.message ||
+          "Payment was not completed",
       );
-
-      navigate("/orders");
     } finally {
-      setLoading(false);
+      setPaying(false);
+      reloadOrder();
     }
   };
-
-  // Fetch order when page loads
-  useEffect(() => {
-    fetchOrder();
-  }, [orderId]);
 
   // Cancel order
   const handleCancelOrder = async () => {
@@ -54,7 +90,7 @@ const OrderDetails = () => {
       toast.success("Order cancelled successfully");
 
       // Fetch updated order status
-      await fetchOrder();
+      reloadOrder();
     } catch (error) {
       console.error(error);
 
@@ -328,6 +364,26 @@ const OrderDetails = () => {
           </div>
         </div>
       </div>
+
+      {/* Pay Now: online order that was never paid */}
+      {order.paymentMethod === "ONLINE" &&
+        order.paymentStatus === "Pending" &&
+        order.orderStatus === "Pending" && (
+          <div className="mt-6">
+            <button
+              type="button"
+              onClick={handlePayNow}
+              disabled={paying}
+              className="rounded-lg bg-[#0B57D0] px-6 py-3 font-semibold text-white hover:bg-blue-700 disabled:cursor-not-allowed disabled:opacity-60"
+            >
+              {paying ? "Processing..." : `Pay ₹${order.totalAmount?.toLocaleString("en-IN")} Now`}
+            </button>
+
+            <p className="mt-2 text-sm text-gray-500">
+              Unpaid online orders are cancelled automatically after a short time.
+            </p>
+          </div>
+        )}
 
       {/* Cancel Button */}
       {["Pending", "Confirmed", "Processing"].includes(

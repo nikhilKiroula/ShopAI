@@ -200,6 +200,17 @@ const orderSchema = new Schema(
             default: null,
         },
 
+        // Razorpay refund details (set when an admin refunds the order)
+        refundId: {
+            type: String,
+            default: null,
+        },
+
+        refundedAt: {
+            type: Date,
+            default: null,
+        },
+
         // --------------------------------------------------
         // Order Status
         // --------------------------------------------------
@@ -223,6 +234,10 @@ const orderSchema = new Schema(
     }
 );
 
+
+orderSchema.index({ user: 1, createdAt: -1 });
+orderSchema.index({ 'items.product': 1 });
+orderSchema.index({ paymentMethod: 1, paymentStatus: 1, orderStatus: 1, createdAt: 1 });
 
 const Order = mongoose.model("Order", orderSchema);
 

@@ -30,6 +30,9 @@ const OrderDetails = () => {
     // Loading state for status update.
     const [isUpdating, setIsUpdating] = useState(false);
 
+    // Loading state for refund.
+    const [isRefunding, setIsRefunding] = useState(false);
+
     // Selected status in dropdown.
     const [selectedStatus, setSelectedStatus] = useState("");
 
@@ -96,6 +99,32 @@ const OrderDetails = () => {
             setSelectedStatus(order.orderStatus);
         } finally {
             setIsUpdating(false);
+        }
+    };
+
+    // -------------------------------------------------
+    // Refund (real Razorpay refund for paid, cancelled online orders)
+    // -------------------------------------------------
+
+    const handleRefund = async () => {
+        if (!window.confirm("Refund this payment to the customer via Razorpay?")) {
+            return;
+        }
+
+        try {
+            setIsRefunding(true);
+
+            const response = await api.patch(`/admin/orders/${orderId}/refund`);
+
+            setOrder(response.data.data);
+
+            toast.success("Refund processed successfully");
+        } catch (error) {
+            toast.error(
+                error.response?.data?.message || "Failed to process refund"
+            );
+        } finally {
+            setIsRefunding(false);
         }
     };
 
@@ -375,6 +404,19 @@ const OrderDetails = () => {
                             </span>
                         </div>
                     </div>
+
+                    {order.orderStatus === "Cancelled" &&
+                        order.paymentMethod === "ONLINE" &&
+                        order.paymentStatus === "Paid" && (
+                            <button
+                                type="button"
+                                onClick={handleRefund}
+                                disabled={isRefunding}
+                                className="mt-4 rounded-lg bg-red-500 px-4 py-2 text-sm font-semibold text-white hover:bg-red-600 disabled:cursor-not-allowed disabled:opacity-60"
+                            >
+                                {isRefunding ? "Refunding..." : "Refund Payment"}
+                            </button>
+                        )}
                 </div>
 
                 {/* Order Summary */}

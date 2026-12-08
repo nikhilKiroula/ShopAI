@@ -24,11 +24,7 @@ import toast from "react-hot-toast";
 import { useCart } from "@/context";
 import api from "@/services/api.service";
 
-import {
-  createPaymentOrder,
-  openRazorpayCheckout,
-  verifyPayment,
-} from "@/services/payment.service";
+import { payForOrder } from "@/services/payment.service";
 
 const Checkout = () => {
   const navigate = useNavigate();
@@ -116,16 +112,24 @@ const Checkout = () => {
       // ---------------------------------------------------
       // Online Payment Flow (Razorpay)
       // ---------------------------------------------------
-      const payment = await createPaymentOrder(order._id);    // Razorpay order banao
-      const result = await openRazorpayCheckout(payment);      // Razorpay modal kholo
-      await verifyPayment({                                     // Backend pe verify karo
-        razorpayOrderId: result.razorpay_order_id,
-        razorpayPaymentId: result.razorpay_payment_id,
-        razorpaySignature: result.razorpay_signature,
-      });
+      // The order (and its cart) already exist. If the payment is cancelled or
+      // fails, the customer can pay again from My Orders (unpaid online orders
+      // are cancelled automatically after a short time).
+      try {
+        await payForOrder(order._id);
 
-      await refreshCart();
-      toast.success("Payment successful! Order confirmed.");
+        await refreshCart();
+        toast.success("Payment successful! Order confirmed.");
+      } catch (paymentError) {
+        await refreshCart();
+        toast.error(
+          paymentError.response?.data?.message ||
+            paymentError.message ||
+            "Payment was not completed",
+        );
+        toast("You can retry the payment from My Orders.", { icon: "ℹ️" });
+      }
+
       navigate("/orders");
 
     } catch (error) {
