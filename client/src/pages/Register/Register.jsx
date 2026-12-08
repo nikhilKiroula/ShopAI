@@ -8,7 +8,6 @@ import {
   AuthInput,
   PasswordInput,
   AuthButton,
-  SocialLogin,
 } from "@/components/auth";
 
 import ROUTES from "@/constants/routes";
@@ -108,14 +107,6 @@ const Register = () => {
         </AuthButton>
       </form>
 
-      <SocialLogin
-        onGoogleLogin={() =>
-          console.log("Google Register")
-        }
-        onGithubLogin={() =>
-          console.log("GitHub Register")
-        }
-      />
 
       <p
         className="

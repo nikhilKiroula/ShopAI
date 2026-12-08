@@ -1,5 +1,9 @@
 import express from "express";
 import { verifyJWT } from "../middlewares/auth.middleware.js";
+import {
+    authLimiter,
+    passwordResetLimiter,
+} from "../middlewares/rateLimit.middleware.js";
 
 import {
     registerUser,
@@ -13,16 +17,15 @@ import {
 
 const router = express.Router();
 
-router.post("/register", registerUser);
-router.post("/login", loginUser);
+router.post("/register", authLimiter, registerUser);
+router.post("/login", authLimiter, loginUser);
 
-router.post("/forgot-password", forgotPassword);
-router.post("/reset-password/:token", resetPassword);
+router.post("/forgot-password", passwordResetLimiter, forgotPassword);
+router.post("/reset-password/:token", passwordResetLimiter, resetPassword);
 
 router.post("/refresh-token", refreshAccessToken);
 
-router.post("/logout", verifyJWT, logoutUser)
+router.post("/logout", verifyJWT, logoutUser);
 router.get("/profile", verifyJWT, getProfile);
-
 
 export default router;

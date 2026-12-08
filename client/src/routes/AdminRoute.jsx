@@ -4,23 +4,26 @@ import { useAuth } from "@/context";
 import ROUTES from "@/constants/routes";
 
 const AdminRoute = ({ children }) => {
-  // Get currently logged-in user from AuthContext
-  const { user } = useAuth();
+  const { user, isLoading } = useAuth();
 
-  // If user is not logged in,
-  // send them to the login page. 
+  // Wait for the server to confirm the session. Without this, a stale user
+  // from localStorage could flash the admin UI before the check finishes.
+  if (isLoading) {
+    return (
+      <div className="flex min-h-screen items-center justify-center">
+        <p className="text-gray-600">Loading...</p>
+      </div>
+    );
+  }
+
   if (!user) {
     return <Navigate to={ROUTES.LOGIN} replace />;
   }
 
-  // If logged-in user is not an admin,
-  // don't allow access to admin pages.
   if (user.role !== "admin") {
     return <Navigate to="/" replace />;
   }
 
-  // User is authenticated and has admin role,
-  // so allow access to the admin page.
   return children;
 };
 

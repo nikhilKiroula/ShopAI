@@ -1,5 +1,6 @@
 import {
   createContext,
+  useCallback,
   useContext,
   useEffect,
   useState,
@@ -11,14 +12,18 @@ import {
   removeWishlistItem,
   clearWishlist,
 } from "@/services/wishlist.service";
+import { useAuth } from "./AuthContext";
 
 const WishlistContext = createContext();
 
 export const WishlistProvider = ({ children }) => {
+  const { isAuthenticated, user } = useAuth();
+  const userId = user?._id;
+
   const [wishlistItems, setWishlistItems] = useState([]);
 
   // Fetch wishlist from backend
-  const fetchWishlist = async () => {
+  const fetchWishlist = useCallback(async () => {
     try {
       const response = await getWishlist();
 
@@ -46,12 +51,18 @@ export const WishlistProvider = ({ children }) => {
 
       setWishlistItems([]);
     }
-  };
-
-  // Fetch wishlist when app loads
-  useEffect(() => {
-    fetchWishlist();
   }, []);
+
+  // Load the wishlist whenever a (different) user is logged in
+  useEffect(() => {
+    const loadWishlist = async () => {
+      await fetchWishlist();
+    };
+
+    if (isAuthenticated) {
+      loadWishlist();
+    }
+  }, [isAuthenticated, userId, fetchWishlist]);
 
   // Add product
   const addToWishlist = async (product) => {
@@ -87,7 +98,7 @@ export const WishlistProvider = ({ children }) => {
 
   // Check product
   const isInWishlist = (id) => {
-    return wishlistItems.some(
+    return isAuthenticated && wishlistItems.some(
       (item) => item.id === id
     );
   };
@@ -125,7 +136,8 @@ export const WishlistProvider = ({ children }) => {
   return (
     <WishlistContext.Provider
       value={{
-        wishlistItems,
+        // A logged-out user never sees the previous user's wishlist
+        wishlistItems: isAuthenticated ? wishlistItems : [],
         addToWishlist,
         removeFromWishlist,
         isInWishlist,
@@ -139,5 +151,6 @@ export const WishlistProvider = ({ children }) => {
   );
 };
 
+// eslint-disable-next-line react-refresh/only-export-components
 export const useWishlist = () =>
   useContext(WishlistContext);
