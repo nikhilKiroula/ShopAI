@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- handle -->
+  <path d="M22 25V19a10 10 0 0 1 20 0v6" fill="none" stroke="#0B57D0" stroke-width="4" stroke-linecap="round"/>
+  <!-- bag -->
+  <path d="M12 24h40l4.5 30.5c.5 3.5-1.5 5.5-5 5.5H12.5c-3.500 0-5.500-2-5-5.500z" fill="#0B57D0"/>
+  <circle cx="23" cy="31" r="2.600" fill="#fff"/>
+  <circle cx="41" cy="31" r="2.600" fill="#fff"/>
+  <!-- star -->
+  <path d="M32 32q1.500 10.500 12 12-10.500 1.500-12 12-1.500-10.500-12-12 10.500-1.500 12-12z" fill="#FFC20E"/>
+</svg>
